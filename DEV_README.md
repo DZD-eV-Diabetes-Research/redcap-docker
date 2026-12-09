@@ -25,6 +25,7 @@ redcap-docker/
 │       ├── redcap_install.sh          # Thin wrapper that calls redcap_installer.php
 │       └── startup-scripts/           # Scripts run once at every container boot (in order)
 │           ├── 030_*.sh / 040_*.sh …  # Bash setup scripts (uid fixup, permissions, …)
+│           ├── 079-detect-nested-version-dirs.php  # Warns about redcap_v* dirs one level too deep (zip's redcap/ folder)
 │           ├── 080-redcap-version-reconciler.php  # Downloads/upgrades REDCap if REDCAP_VERSION is set
 │           ├── 100-run-install-script.php          # Runs the REDCap install SQL on first boot
 │           ├── 102-run-sql-scripts.php             # Runs one-off SQL scripts from the run-once dir

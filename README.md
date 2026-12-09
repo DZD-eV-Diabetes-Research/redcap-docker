@@ -189,6 +189,9 @@ services:
 
 Place your REDCap source (the `redcap_vX.X.X/` directory) inside `./data/redcap/` before starting the container.
 
+> [!NOTE]
+> REDCap's zip archives contain a top-level `redcap/` folder. Move its contents into `./data/redcap/` so that `./data/redcap/redcap_vX.X.X/` exists, not `./data/redcap/redcap/redcap_vX.X.X/`. If REDCap ends up one level too deep, the container stops on startup with a message that shows the folder it found and the command to fix it.
+
 See the [minimal example](examples/local_instance_basic) for a complete working compose file.
 
 ---

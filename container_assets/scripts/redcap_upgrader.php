@@ -30,8 +30,9 @@ Source (one of the following is required in non-wizard mode):
                             Accepts the symbolic values 'latest-lts' or
                             'latest-std' to resolve the newest version on that
                             branch from the community portal.
-  --zip <path>              Use a locally provided redcap_vX.X.X.zip instead of
-                            downloading. Version is inferred from the filename
+  --zip <path>              Use a locally provided REDCap zip (redcapX.X.X.zip or
+                            redcapX.X.X_upgrade.zip) instead of downloading.
+                            Version is inferred from the filename
                             (override with --version if needed).
 
 Community portal credentials (required unless --zip is given; may also be set
@@ -80,7 +81,7 @@ Examples:
   redcap-upgrade --version 14.9.5
 
   # Use a locally pre-downloaded zip:
-  redcap-upgrade --zip /var/www/html/redcap_v14.9.5.zip
+  redcap-upgrade --zip /var/www/html/redcap14.9.5_upgrade.zip
 
   # Roll back a previous upgrade:
   redcap-upgrade --rollback /opt/redcap-docker/backups/redcap_backup_20260518_143022_from_14.8.0_to_14.9.5.sql.gz
@@ -239,9 +240,7 @@ function run_wizard(array $opts): void
     if ($opts['zip']) {
         echo "Using local zip: {$opts['zip']}\n";
         if (!$opts['version']) {
-            if (preg_match('/redcap_v(\d+\.\d+\.\d+)\.zip$/i', basename($opts['zip']), $m)) {
-                $opts['version'] = $m[1];
-            }
+            $opts['version'] = version_from_zip_filename($opts['zip']);
         }
         $recommended = $opts['version'];
 
@@ -665,6 +664,19 @@ function run_rollback(string $backup_file, bool $dry_run): void
 
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
+
+/**
+ * Read the REDCap version from a zip file name. Accepts the names the community
+ * portal uses (redcap14.9.5.zip, redcap14.9.5_upgrade.zip) and the older
+ * redcap_v14.9.5.zip form. Returns null when the name carries no version.
+ */
+function version_from_zip_filename(string $zip_path): ?string
+{
+    if (preg_match('/redcap_?v?(\d+\.\d+\.\d+)(?:_upgrade)?\.zip$/i', basename($zip_path), $m)) {
+        return $m[1];
+    }
+    return null;
+}
 
 function find_redcap_version_dir_in_extraction(string $extract_root, string $version): string
 {
@@ -1432,8 +1444,8 @@ function main(array $argv): void
 
     // Infer version from zip filename when --version is omitted
     if ($opts['zip'] && !$opts['version']) {
-        if (preg_match('/redcap_v(\d+\.\d+\.\d+)\.zip$/i', basename($opts['zip']), $m)) {
-            $opts['version'] = $m[1];
+        $opts['version'] = version_from_zip_filename($opts['zip']);
+        if ($opts['version'] !== null) {
             printf("Detected version %s from zip filename.\n", $opts['version']);
         } else {
             fwrite(STDERR, "Error: Cannot infer version from zip filename '" . basename($opts['zip']) . "'. Use --version.\n");

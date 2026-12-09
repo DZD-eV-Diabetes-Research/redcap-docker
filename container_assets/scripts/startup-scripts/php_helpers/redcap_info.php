@@ -42,6 +42,37 @@ function get_existent_redcap_version_dirs(?string $base_path = null)
 
     return $version_dirs;
 }
+/**
+ * Find redcap_vX.Y.Z directories one level too deep, e.g. <webroot>/redcap/redcap_v17.3.34.
+ *
+ * REDCap's zip archives (full and upgrade) contain a top-level redcap/ folder.
+ * Unpacked into the webroot, the version directory ends up there, where neither
+ * the startup scripts nor Apache's URL layout expect it (issue #31).
+ * Subfolders of real version directories are ignored.
+ *
+ * @return string[] Paths relative to $base_path, sorted, e.g. ['redcap/redcap_v17.3.34'].
+ */
+function find_nested_redcap_version_dirs(?string $base_path = null): array
+{
+    if ($base_path == null) {
+        $base_path = get_redcap_source_path();
+    }
+    $base_path = rtrim($base_path, '/');
+
+    $nested = [];
+    foreach (glob($base_path . '/*/redcap_v*', GLOB_ONLYDIR) ?: [] as $path) {
+        $parent = basename(dirname($path));
+        if (preg_match('/^redcap_v\d/', $parent)) {
+            continue;
+        }
+        if (!preg_match('/^redcap_v\d+\.\d+\.\d+$/', basename($path))) {
+            continue;
+        }
+        $nested[] = substr($path, strlen($base_path) + 1);
+    }
+    sort($nested);
+    return $nested;
+}
 function get_highest_redcap_version_dir(?string $base_path = null)
 {
     // end() takes its argument by reference, so it needs a variable rather than

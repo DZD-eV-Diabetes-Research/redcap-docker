@@ -230,11 +230,16 @@ For servers without outbound internet access:
 
 ```bash
 # Copy the zip to the REDCap data volume (already mounted)
-cp ~/Downloads/redcap_v14.9.5.zip ./data/redcap/
+cp ~/Downloads/redcap14.9.5_upgrade.zip ./data/redcap/
 
 # Run the upgrade pointing at the local file
-docker compose exec redcap redcap-upgrade --zip /var/www/html/redcap_v14.9.5.zip
+docker compose exec redcap redcap-upgrade --zip /var/www/html/redcap14.9.5_upgrade.zip
+
+# Remove the zip afterwards: inside the webroot, Apache serves it for download
+rm ./data/redcap/redcap14.9.5_upgrade.zip
 ```
+
+Both the upgrade zip (`redcapX.Y.Z_upgrade.zip`) and the full installation zip (`redcapX.Y.Z.zip`) work here.
 
 #### Branch switching (LTS ↔ STD)
 
@@ -361,17 +366,21 @@ Use this when you have no community portal credentials, prefer full control, or 
 
 **Step 1: Download the new REDCap version**
 
-Log in to the [REDCap community portal](https://redcap.vumc.org/community/) and download the zip for the target version (e.g. `redcap14.9.5.zip`).
+Log in to the [REDCap community portal](https://redcap.vumc.org/community/) and download the **upgrade** zip for the target version (e.g. `redcap14.9.5_upgrade.zip`). It contains only the new version directory. The full installation zip (`redcap14.9.5.zip`) also brings the files for a new installation, which an existing installation does not need.
 
 **Step 2: Extract and copy the files to your volume**
 
-The REDCap volume mount on the host (e.g. `./data/redcap`) is the container's document root. Extract the new version directory there alongside the existing one:
+The REDCap volume mount on the host (e.g. `./data/redcap`) is the container's document root. The new version directory goes there, next to the existing one.
+
+Both REDCap zips contain a top-level `redcap/` folder, so do not unpack them straight into the volume: that would give `./data/redcap/redcap/redcap_v14.9.5/`, which the container does not use. Unpack to a temporary directory and move only the version directory:
 
 ```bash
-unzip redcap14.9.5.zip -d ./data/redcap/
+unzip redcap14.9.5_upgrade.zip -d ./redcap-upgrade-tmp
+mv ./redcap-upgrade-tmp/redcap/redcap_v14.9.5 ./data/redcap/
+rm -rf ./redcap-upgrade-tmp
 ```
 
-After extraction you should have both the old and new version directories on disk:
+After this you should have both the old and new version directories on disk:
 
 ```
 ./data/redcap/
@@ -379,6 +388,9 @@ After extraction you should have both the old and new version directories on dis
   redcap_v14.9.5/    ← new version
   database.php
 ```
+
+> [!NOTE]
+> If `/redcap_v14.9.5/upgrade.php` answers with 404 in the next step, the version directory most likely ended up one level too deep (`./data/redcap/redcap/redcap_v14.9.5/`). After a restart, the container log shows a `[NESTED-DIRS] WARNING` that names the folder and the commands to move it into place.
 
 **Step 3: Upgrade the database**
 

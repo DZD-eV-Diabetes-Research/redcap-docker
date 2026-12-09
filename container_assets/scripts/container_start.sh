@@ -83,9 +83,45 @@ else
     # Initialize the variable to false
     redcap_source_existent=false
 
-    # Check if there is any directory starting with "redcap_v" in the document root
-    if find ${APACHE_DOCUMENT_ROOT} -maxdepth 1 -type d -name 'redcap_v*' | grep -q .; then
+    # Check for a version directory (redcap_vX.Y.Z) in the document root. Same
+    # rule as get_existent_redcap_version_dirs() in php_helpers/redcap_info.php:
+    # strict X.Y.Z name, symlinked directories count.
+    version_dir_regex='.*/redcap_v[0-9]+\.[0-9]+\.[0-9]+'
+    if find -L "${APACHE_DOCUMENT_ROOT}" -mindepth 1 -maxdepth 1 -type d \
+        -regextype posix-extended -regex "$version_dir_regex" | grep -q .; then
         redcap_source_existent=true
+    fi
+
+    # REDCap's zip archives contain a top-level redcap/ folder. Unpacked into the
+    # mounted directory, the version directory ends up one level too deep
+    # (<webroot>/redcap/redcap_vX.Y.Z) and the check above finds nothing (#31).
+    # Stop with a precise message instead of "no files found", and instead of
+    # downloading REDCap again on top when REDCAP_VERSION is set. Hidden folders
+    # are skipped, like find_nested_redcap_version_dirs() does.
+    if [ "$redcap_source_existent" = false ]; then
+        nested_version_dirs=$(find -L "${APACHE_DOCUMENT_ROOT}" -mindepth 2 -maxdepth 2 -type d \
+            -regextype posix-extended -regex "$version_dir_regex" \
+            ! -path "${APACHE_DOCUMENT_ROOT}/.*" 2>/dev/null | sort)
+        if [ -n "$nested_version_dirs" ]; then
+            nested_parents=$(while IFS= read -r dir; do basename "$(dirname "$dir")"; done \
+                <<< "$nested_version_dirs" | sort -u)
+            echo "Error: No REDCap version directory (redcap_vX.Y.Z) found directly in ${APACHE_DOCUMENT_ROOT},"
+            echo "but one level deeper:"
+            while IFS= read -r dir; do echo "    $dir"; done <<< "$nested_version_dirs"
+            echo "REDCap's zip archives contain a top-level 'redcap/' folder. When the archive is"
+            echo "unpacked into the mounted directory, REDCap lands one level too deep."
+            echo "Fix on the host: move the contents of that folder up into the directory mounted"
+            echo "to ${APACHE_DOCUMENT_ROOT}. For example, with the volume ./data/redcap:${APACHE_DOCUMENT_ROOT}:"
+            while IFS= read -r parent; do
+                echo "    mv './data/redcap/${parent}/'* ./data/redcap/ && rmdir './data/redcap/${parent}'"
+            done <<< "$nested_parents"
+            if [ "$(wc -l <<< "$nested_parents")" -gt 1 ]; then
+                echo "Several folders contain REDCap: move up only the one you want to use."
+            fi
+            echo "If mv reports 'Directory not empty', a folder of that name already exists in"
+            echo "./data/redcap: merge it by hand, then remove the empty folder."
+            exit 1
+        fi
     fi
 
     # If no files and REDCAP_VERSION is set, the boot reconciler (080-redcap-version-reconciler.php)

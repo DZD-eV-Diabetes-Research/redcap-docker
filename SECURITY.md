@@ -163,7 +163,7 @@ docker compose exec redcap redcap-integrity-check
 Credentials are read from `REDCAP_COMMUNITY_USER` / `REDCAP_COMMUNITY_PASSWORD` by default. To use a locally pre-downloaded zip instead:
 
 ```bash
-docker compose exec redcap redcap-integrity-check --zip /var/www/html/redcap_v14.9.5.zip
+docker compose exec redcap redcap-integrity-check --zip /var/www/html/redcap14.9.5.zip
 ```
 
 ```

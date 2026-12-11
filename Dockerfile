@@ -1,8 +1,8 @@
-FROM php:8.4.27-apache-bookworm
+FROM php:8.4.28-apache-bookworm
 
 ## https://hub.docker.com/_/php/tags?page=1&name=apache
 ## Pinned to a patch release so every build provably contains the PHP security fixes
-## (8.4.27: CVE-2026-109618, CVE-2026-109619). Bump deliberately.
+## (8.4.27: CVE-2026-109618, CVE-2026-109619; 8.4.28: session, date, phar and DOM fixes). Bump deliberately.
 
 ARG DEBIAN_FRONTEND=noninteractive
 
@@ -11,7 +11,9 @@ ARG DEBIAN_FRONTEND=noninteractive
 
 
 # Install Webserver dep
+# apt-get upgrade pulls Debian security fixes (e.g. apache2) that are newer than the base image build
 RUN apt-get update -qq && \
+    apt-get -yq upgrade && \
     apt-get -yq --no-install-recommends install \
     msmtp-mta \
     ca-certificates \
@@ -30,7 +32,7 @@ RUN apt-get update -qq && \
     # mysql client for upgrade backup/restore (mysqldump + mysql)
     default-mysql-client \
     # yaml support for user prov
-    && pecl install yaml \
+    && pecl install yaml-2.3.0 \
     # INSTALL IMAGICK
     #&& pecl install imagick \
     #&& docker-php-ext-enable imagick \
@@ -39,13 +41,11 @@ RUN apt-get update -qq && \
     ### cleanup
     && rm -r /var/lib/apt/lists/*
 
-#  Install imagick from source as there is no PECL version
+#  Install imagick from source at a pinned release tag (3.8.0+ supports PHP 8.4)
+ARG IMAGICK_VERSION=3.8.1
 RUN apt-get update -qq && \
     apt-get -yq --no-install-recommends install git && \
-    git clone https://github.com/Imagick/imagick.git --depth 1 /tmp/imagick && \
-    cd /tmp/imagick && \
-    git fetch origin master && \
-    git switch master && \
+    git clone https://github.com/Imagick/imagick.git --depth 1 --branch ${IMAGICK_VERSION} /tmp/imagick && \
     cd /tmp/imagick && \
     phpize && \
     ./configure && \
@@ -54,7 +54,7 @@ RUN apt-get update -qq && \
     docker-php-ext-enable imagick && \
     # cleanup
     apt-get -yq purge git && \
-    rm -r /tmp/imagick
+    rm -r /tmp/imagick /var/lib/apt/lists/*
 
 
 # Update ImageMagick policy

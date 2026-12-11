@@ -71,7 +71,7 @@ services:
     volumes:
       - ./data/db:/var/lib/mysql
     ports:
-      - 3306:3306
+      - 127.0.0.1:3306:3306
     environment:
       - MYSQL_ROOT_PASSWORD=redcaproot123
       - MYSQL_DATABASE=redcap

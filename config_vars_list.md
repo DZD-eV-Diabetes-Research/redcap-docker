@@ -161,7 +161,7 @@ This way you could give the REDCap files the same ownership as your host system 
 
 
 
-With the env var `AT_BOOT_RUN_SQL_SCRIPTS_FROM_LOCATION` you can set a location to a local single file, a local directory or a remote http file or directory.
+With the env var `AT_BOOT_RUN_SQL_SCRIPTS_FROM_LOCATION` you can set a location to a local single file, a local directory or a remote https file (a single `.sql` or a `.zip`). Plain `http://` URLs are refused, because the downloaded SQL runs directly against the REDCap database.
 
 If the file(s) end with the extension `sql` they will be pickd up and run at the mysql database at next (re-)boot.  
 

@@ -168,6 +168,10 @@ function module_curl_download(string $url, string $dest_file, ?string $token = n
     curl_setopt_array($ch, [
         CURLOPT_FILE => $fp,
         CURLOPT_FOLLOWLOCATION => true,
+        // Module zips are PHP code for the webroot and the request may carry a token: https only,
+        // also on redirects.
+        CURLOPT_PROTOCOLS_STR => 'https',
+        CURLOPT_REDIR_PROTOCOLS_STR => 'https',
         CURLOPT_FAILONERROR => true,
         CURLOPT_TIMEOUT => 120,
         CURLOPT_HTTPHEADER => $headers,
@@ -194,6 +198,8 @@ function module_curl_get(string $url, ?string $token = null): string
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_PROTOCOLS_STR => 'https',
+        CURLOPT_REDIR_PROTOCOLS_STR => 'https',
         CURLOPT_TIMEOUT => 30,
         CURLOPT_HTTPHEADER => $headers,
     ]);

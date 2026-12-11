@@ -16,7 +16,7 @@
  *      REDCap never generates such values; a '%' means double encoding.
  *   2. A passthru to index.php is only allowed with the two routes REDCap itself uses for it:
  *      PdfController:index and SendItController:download.
- *   3. Survey requests must not carry PHP stream wrappers (php://, phar://, ...) in any GET, POST or
+ *   3. Survey requests must not carry PHP stream wrappers (php://, phar://, data:, ...) in any GET, POST or
  *      cookie value. This blocks the file-path/stream half of the published exploit chain.
  *
  * Disable with REDCAP_REQUEST_GUARD=false (not recommended).
@@ -83,7 +83,12 @@
     $is_survey = isset($_GET['__passthru'])
         || (bool) preg_match('#/surveys/(index\.php)?$#i', $script);
     if ($is_survey) {
-        $wrapper = '/\b(php|phar|expect|glob|zip|zlib|bzip2|rar|ogg|ssh2|data|compress\.zlib|compress\.bzip2)\s*:\/\//i';
+        // Second alternative: PHP also opens RFC 2397 "data:" URLs without "//" (data:text/plain;base64,...).
+        // Matched only at the start of a value (or after a quote/'=' for embedded JSON or query strings)
+        // and only in the strict RFC 2397 form "data:[type/subtype][;param=value][;base64],",
+        // so survey answers like "Missing data: none" or "data:yes, ..." still pass.
+        $wrapper = '/\b(php|phar|expect|glob|zip|zlib|bzip2|rar|ogg|ssh2|data|compress\.zlib|compress\.bzip2)\s*:\/\/'
+            . '|(?:^|["\'=])\s*data:(?:[\w.+-]+\/[\w.+-]+)?(?:;[\w.+-]+=[^;,]*)*(?:;base64)?,/i';
         $scan = static function ($value, int $depth = 0) use (&$scan, $wrapper, $fully_decode, $block): void {
             if ($depth > 8) {
                 return;

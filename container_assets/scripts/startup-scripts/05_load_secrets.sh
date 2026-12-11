@@ -2,9 +2,10 @@
 # Load secrets from files into environment variables.
 #
 # Supports the Docker Secrets / _FILE convention: if DB_PASSWORD_FILE is set
-# to a path, its contents are read into DB_PASSWORD. This avoids putting
-# sensitive values directly in environment variables, where they can be seen
-# via `docker inspect` or /proc/<pid>/environ.
+# to a path, its contents are read into DB_PASSWORD. This keeps the values out
+# of the compose file and out of `docker inspect`. Inside the container they are
+# still exported as plain environment variables, because REDCap's database.php
+# reads them via getenv(); so the Apache processes can see them in /proc/<pid>/environ.
 #
 # Supported variables:
 #   DB_PASSWORD              ← DB_PASSWORD_FILE

@@ -478,7 +478,12 @@ function backup_database(
         escapeshellarg($backup_file)
     );
 
-    exec($cmd . ' 2>&1', $output, $exit_code);
+    // pipefail: without it the pipe reports gzip's exit code, so a mysqldump that dies
+    // halfway would leave a truncated backup that looks fine. umask 077: the dump holds
+    // all REDCap data and password hashes, it must not be readable by other users.
+    $old_umask = umask(0077);
+    exec('bash -o pipefail -c ' . escapeshellarg($cmd) . ' 2>&1', $output, $exit_code);
+    umask($old_umask);
     @unlink($opts_file);
 
     if ($exit_code !== 0) {
@@ -486,6 +491,14 @@ function backup_database(
         throw new RuntimeException(
             "mysqldump failed (exit $exit_code):\n" . implode("\n", $output)
         );
+    }
+    @chmod($backup_file, 0600);
+
+    // A complete mysqldump ends with "-- Dump completed on ...". Anything else is a truncated dump.
+    $last_line = trim((string) shell_exec('gzip -dc ' . escapeshellarg($backup_file) . ' | tail -n 1'));
+    if (!str_starts_with($last_line, '-- Dump completed')) {
+        @unlink($backup_file);
+        throw new RuntimeException("Backup is incomplete (no '-- Dump completed' trailer): $backup_file");
     }
 
     $size_mb = round(filesize($backup_file) / 1024 / 1024, 1);
@@ -519,7 +532,8 @@ function restore_database_backup(string $backup_file): void
         escapeshellarg($dbname)
     );
 
-    exec($cmd . ' 2>&1', $output, $exit_code);
+    // pipefail: a corrupt or truncated .gz must fail the restore, not just mysql's exit code count
+    exec('bash -o pipefail -c ' . escapeshellarg($cmd) . ' 2>&1', $output, $exit_code);
     @unlink($opts_file);
 
     if ($exit_code !== 0) {

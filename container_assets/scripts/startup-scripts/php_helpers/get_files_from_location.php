@@ -6,7 +6,7 @@
 function get_files_from_location(string $location, ?string $only_with_extension = null): array
 {
     $tempDir = sys_get_temp_dir() . '/redcap_boot_' . uniqid();
-    if (!mkdir($tempDir, 0777, true) && !is_dir($tempDir)) {
+    if (!mkdir($tempDir, 0700, true) && !is_dir($tempDir)) {
         printf("Failed to create temp dir: $tempDir\n");
         throw new RuntimeException("Failed to create temp dir: $tempDir");
     }
@@ -14,7 +14,11 @@ function get_files_from_location(string $location, ?string $only_with_extension 
     // Determine if local or remote
 
 
-    if (preg_match('/^https?:\/\//i', $location)) {
+    if (preg_match('/^http:\/\//i', $location)) {
+        // The downloaded SQL runs against the REDCap database: never fetch it over plain http.
+        throw new RuntimeException("Refusing to download over plain http: $location. Use an https URL or a local path.");
+    }
+    if (preg_match('/^https:\/\//i', $location)) {
         printf("Location `$location` is remote. Start downloading...\n");
 
         $ch = curl_init($location);
@@ -23,6 +27,8 @@ function get_files_from_location(string $location, ?string $only_with_extension 
             CURLOPT_HEADER => true,
             CURLOPT_NOBODY => true,
             CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_PROTOCOLS_STR => 'https',
+            CURLOPT_REDIR_PROTOCOLS_STR => 'https',
             CURLOPT_TIMEOUT => 30,
         ]);
         $headerData = curl_exec($ch);
@@ -48,6 +54,12 @@ function get_files_from_location(string $location, ?string $only_with_extension 
             $filename = $basename !== '' ? $basename : 'downloaded_file';
         }
 
+        // The name comes from the remote server: keep only the last path component,
+        // so a name like "../../var/www/html/x.php" cannot write outside the temp dir.
+        $filename = basename(str_replace('\\', '/', trim($filename)));
+        if ($filename === '' || $filename === '.' || $filename === '..') {
+            $filename = 'downloaded_file';
+        }
         $downloadPath = $tempDir . '/' . $filename;
 
         // Now actually download
@@ -60,6 +72,8 @@ function get_files_from_location(string $location, ?string $only_with_extension 
         curl_setopt_array($ch, [
             CURLOPT_FILE => $fp,
             CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_PROTOCOLS_STR => 'https',
+            CURLOPT_REDIR_PROTOCOLS_STR => 'https',
             CURLOPT_FAILONERROR => true,
             CURLOPT_TIMEOUT => 60,
         ]);

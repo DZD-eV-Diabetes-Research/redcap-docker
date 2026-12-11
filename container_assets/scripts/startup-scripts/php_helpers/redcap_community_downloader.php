@@ -29,7 +29,12 @@ function fetch_available_versions_from_portal(string $current_version): ?array
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_TIMEOUT        => 30,
         CURLOPT_USERAGENT      => REDCAP_CURL_USERAGENT,
-        CURLOPT_SSL_VERIFYPEER => false, // matches REDCap's own http_get() behaviour
+        // Verify the portal's TLS certificate and never leave https, also not on redirects:
+        // this request decides which REDCap version gets installed.
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_SSL_VERIFYHOST => 2,
+        CURLOPT_PROTOCOLS_STR  => 'https',
+        CURLOPT_REDIR_PROTOCOLS_STR => 'https',
     ]);
 
     $body     = curl_exec($ch);
@@ -223,7 +228,12 @@ function download_redcap_from_community(
         CURLOPT_FOLLOWLOCATION   => true,
         CURLOPT_TIMEOUT          => 600,
         CURLOPT_USERAGENT        => REDCAP_CURL_USERAGENT,
-        CURLOPT_SSL_VERIFYPEER   => false,
+        // Verify the portal's TLS certificate and never leave https, also not on redirects:
+        // the request carries the community credentials and returns PHP code for the webroot.
+        CURLOPT_SSL_VERIFYPEER   => true,
+        CURLOPT_SSL_VERIFYHOST   => 2,
+        CURLOPT_PROTOCOLS_STR    => 'https',
+        CURLOPT_REDIR_PROTOCOLS_STR => 'https',
         CURLOPT_NOPROGRESS       => false,
         CURLOPT_PROGRESSFUNCTION => $progress_fn,
     ]);

@@ -20,10 +20,12 @@ if [[ "${CRON_MODE}" =~ ^(1|[yY]|[yY]es|[tT]rue)$ ]]; then
     #  Export the PHP env to be able to feed it to busybox, with the current php ini files added.
     #  `export -p` quotes the values, so JSON (e.g. EXPORT_JOBS) and passwords with quotes or '$' survive
     ENV_EXPORT_FILE="/etc/container-environment.sh"
-    (export PHP_INI_SCAN_DIR="$(get_php_ini_dirs)"; export -p) > $ENV_EXPORT_FILE
-    # make the file accesable
-    chmod +x $ENV_EXPORT_FILE
-    chown www-data:www-data $ENV_EXPORT_FILE
+    # The file holds every secret (DB password, salt, community password). The cron jobs run as
+    # www-data and only need to read it; root may source it too (docker exec ... redcap-cron),
+    # so www-data must not be able to change it.
+    (umask 077; export PHP_INI_SCAN_DIR="$(get_php_ini_dirs)"; export -p > "$ENV_EXPORT_FILE")
+    chown root:www-data "$ENV_EXPORT_FILE"
+    chmod 0640 "$ENV_EXPORT_FILE"
     # config msmtp
     /opt/redcap-docker/assets/scripts/startup-scripts/60_generate_msmtp_config.sh
     # Apply TZ to PHP's date.timezone like in web mode, otherwise cron.php computes

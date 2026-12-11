@@ -108,6 +108,16 @@ ENV REDCAP_INTEGRITY_CHECK_ON_BOOT=false
 # Virtual patch for CVE-2026-90817 (survey passthrough RCE) — see SECURITY.md.
 # Keep it on; upgrading REDCap is still the real fix.
 ENV REDCAP_REQUEST_GUARD=true
+# HTTP security headers (see SECURITY.md). An empty value means the image does not set
+# that header. HTTP_SECURITY_HEADERS_MODE: override (image value replaces REDCap's or a
+# module's own) or fallback (image value only when REDCap or a module sends none).
+ENV HTTP_HEADER_X_FRAME_OPTIONS="SAMEORIGIN"
+ENV HTTP_HEADER_REFERRER_POLICY="strict-origin-when-cross-origin"
+ENV HTTP_HEADER_PERMISSIONS_POLICY="geolocation=(), camera=(), microphone=(), payment=()"
+ENV HTTP_SECURITY_HEADERS_MODE="override"
+# Default header config for the image; regenerated from the env vars on every start
+RUN bash -c '. /opt/redcap-docker/assets/scripts/startup-scripts/80_security_headers.sh' && \
+    apache2ctl -t
 
 ENV REDCAP_DOCKER_SCRIPTS_DEBUG=false
 ENV WWW_DATA_UID=33

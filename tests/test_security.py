@@ -305,6 +305,84 @@ def test_first_boot_chown_only_touches_writable_dirs(docker_client) -> None:
     assert owners["/var/www/html/temp"] == "www-data", f"temp/ must be www-data-owned: {owners}"
 
 
+_HEADER_PROBE = r"""
+. /opt/redcap-docker/assets/scripts/startup-scripts/80_security_headers.sh >/dev/null
+echo '<?php header("Permissions-Policy: camera=*"); header("X-Frame-Options: DENY"); echo "ok";' > /var/www/html/hdr.php
+echo static > /var/www/html/hdr.txt
+apache2-foreground >/dev/null 2>&1 &
+for i in $(seq 1 50); do curl -s -o /dev/null http://localhost/hdr.txt && break; sleep 0.2; done
+echo "== php"; curl -s -D - -o /dev/null http://localhost/hdr.php
+echo "== static"; curl -s -D - -o /dev/null http://localhost/hdr.txt
+"""
+
+_DEFAULT_PP = "geolocation=(), camera=(), microphone=(), payment=()"
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize(
+    "env, php_expected, static_expected",
+    [
+        # override (default): the image's values replace what PHP sends
+        ({}, {"x-frame-options": ["SAMEORIGIN"], "permissions-policy": [_DEFAULT_PP]},
+             {"x-frame-options": ["SAMEORIGIN"], "permissions-policy": [_DEFAULT_PP]}),
+        # fallback: PHP's own values win, the image only fills in missing headers
+        ({"HTTP_SECURITY_HEADERS_MODE": "fallback"},
+             {"x-frame-options": ["DENY"], "permissions-policy": ["camera=*"]},
+             {"x-frame-options": ["SAMEORIGIN"], "permissions-policy": [_DEFAULT_PP]}),
+        # empty value: the image does not set that header, a custom value is used as given
+        ({"HTTP_HEADER_X_FRAME_OPTIONS": "", "HTTP_HEADER_PERMISSIONS_POLICY": "geolocation=()"},
+             {"x-frame-options": ["DENY"], "permissions-policy": ["geolocation=()"]},
+             {"x-frame-options": [], "permissions-policy": ["geolocation=()"]}),
+    ],
+    ids=["override", "fallback", "custom-values"],
+)
+def test_security_headers_configurable(docker_client, env, php_expected, static_expected) -> None:
+    """HTTP_HEADER_* and HTTP_SECURITY_HEADERS_MODE control the security headers (no REDCap needed)."""
+    container = docker_client.containers.run(
+        REDCAP_DOCKER_IMAGE, entrypoint=["bash", "-c"], command=[_HEADER_PROBE],
+        environment={"SERVER_NAME": "localhost", **env}, detach=True,
+    )
+    try:
+        container.wait()
+        out = container.logs().decode("utf-8", "replace")
+    finally:
+        container.remove(force=True)
+    php_part, _, static_part = out.partition("== static")
+
+    def values(part: str, name: str) -> list[str]:
+        return [line.split(":", 1)[1].strip() for line in part.splitlines()
+                if line.lower().startswith(name + ":")]
+
+    for name, expected in php_expected.items():
+        assert values(php_part, name) == expected, f"PHP response {name}: {out}"
+    for name, expected in static_expected.items():
+        assert values(static_part, name) == expected, f"static response {name}: {out}"
+    assert values(php_part, "x-content-type-options") == ["nosniff"], out
+
+
+@pytest.mark.timeout(60)
+def test_cron_php_ini_scan_dirs_load_php_ini_once(docker_client) -> None:
+    """
+    Cron mode hands PHP_INI_SCAN_DIR from get_php_ini_dirs to crond. It must not
+    contain the directory of php.ini, or PHP parses php.ini twice and warns
+    'Module "yaml" is already loaded' on every cron run.
+    """
+    script = (
+        ". /opt/redcap-docker/assets/scripts/get_php_ini_dirs.sh && "
+        "PHP_INI_SCAN_DIR=\"$(get_php_ini_dirs)\" php -r 'echo extension_loaded(\"yaml\") ? \"YAML_OK\" : \"NO_YAML\";' 2>&1"
+    )
+    container = docker_client.containers.run(
+        REDCAP_DOCKER_IMAGE, entrypoint=["bash", "-c"], command=[script], detach=True
+    )
+    try:
+        container.wait()
+        out = container.logs().decode("utf-8", "replace")
+    finally:
+        container.remove(force=True)
+    assert "already loaded" not in out, f"php.ini is parsed twice:\n{out}"
+    assert "YAML_OK" in out, f"yaml extension must still be loaded:\n{out}"
+
+
 @pytest.mark.timeout(60)
 def test_php_startup_errors_not_displayed(docker_client) -> None:
     """display_startup_errors must be Off too, not only display_errors."""
@@ -411,6 +489,18 @@ def test_http_security_header_values(
         "X-Content-Type-Options must be nosniff."
         f"\nResponse headers:\n{headers}"
     )
+
+    # REDCap sends some of these headers itself. Each must appear exactly once, with
+    # the image's value (Permissions-Policy: REDCap's own value is more permissive).
+    exit_code, raw = redcap_stack.exec_run(
+        ["curl", "-s", "-D", "-", "-o", "/dev/null", "http://localhost/"]
+    )
+    assert exit_code == 0, f"curl failed: {raw}"
+    lines = [line.strip().lower() for line in raw.splitlines()]
+    for name in ("x-frame-options", "x-content-type-options", "referrer-policy", "permissions-policy"):
+        found = [line for line in lines if line.startswith(name + ":")]
+        assert len(found) == 1, f"{name} must be sent exactly once, got {found}\n{raw}"
+    assert "permissions-policy: geolocation=(), camera=(), microphone=(), payment=()" in lines, raw
 
 
 @pytest.mark.timeout(300)
@@ -992,8 +1082,9 @@ def test_writable_webroot_dirs_do_not_serve_php(
     installed_a_snapshot: tuple[str, bytes],
 ) -> None:
     """
-    temp/ is writable by www-data, so a .php file written there must not run.
-    The default edocs/ (user uploads) must not be reachable over HTTP at all.
+    temp/ (exports and other temporary files) and the default edocs/ (user uploads)
+    must not be reachable over HTTP at all, even before REDCap writes its own
+    temp/.htaccess. A .php file in temp/ must not run either.
     """
     vol, dump = installed_a_snapshot
     redcap_stack.start_from_snapshot(vol, dump, _BASE_ENV)
@@ -1003,11 +1094,13 @@ def test_writable_webroot_dirs_do_not_serve_php(
         ["bash", "-c",
          "mkdir -p /var/www/html/edocs && "
          "echo '<?php echo \"RCE\";' > /var/www/html/temp/rctest.php && "
+         "rm -f /var/www/html/temp/.htaccess && echo export > /var/www/html/temp/PID1_rctest.csv && "
          "echo upload > /var/www/html/edocs/rctest.txt"]
     )
     assert exit_code == 0, f"Could not write test files: {out}"
 
     assert _http_status(redcap_stack, "/temp/rctest.php") == "403", "PHP in temp/ must not be served"
+    assert _http_status(redcap_stack, "/temp/PID1_rctest.csv") == "403", "temp/ files must not be downloadable"
     assert _http_status(redcap_stack, "/edocs/rctest.txt") == "403", "edocs/ must not be reachable over HTTP"
 
 

@@ -1,4 +1,4 @@
-FROM php:8.4.28-apache-bookworm
+FROM php:8.4.28-apache-trixie
 
 ## https://hub.docker.com/_/php/tags?page=1&name=apache
 ## Pinned to a patch release so every build provably contains the PHP security fixes
@@ -57,8 +57,12 @@ RUN apt-get update -qq && \
     rm -r /tmp/imagick /var/lib/apt/lists/*
 
 
-# Update ImageMagick policy
-RUN sed -i 's/policy\ domain=\"coder\" rights=\"none\" pattern=\"PDF\"/policy domain=\"coder\" rights=\"read\" pattern=\"PDF\"/g' /etc/ImageMagick-6/policy.xml
+# ImageMagick policy. Debian's ImageMagick 7 policy (trixie) only blocks URL/HTTP(S), so PostScript
+# and PDF would be readable and writable. Keep the bookworm behaviour: the Ghostscript-backed
+# formats stay blocked, PDF may only be read (REDCap renders PDF previews).
+RUN f=/etc/ImageMagick-7/policy.xml && test -f "$f" && \
+    sed -i 's#</policymap>#  <policy domain="coder" rights="none" pattern="{PS,PS2,PS3,EPS,EPI,EPSF,EPSI,XPS}" />\n  <policy domain="coder" rights="read" pattern="PDF" />\n</policymap>#' "$f" && \
+    grep -q 'rights="read" pattern="PDF"' "$f"
 
 # REDCap Container configs,templates and scripts
 COPY container_assets /opt/redcap-docker/assets

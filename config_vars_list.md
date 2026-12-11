@@ -182,7 +182,7 @@ It defaults to `/opt/redcap-docker/sql_scripts_run_once`
 
 
 
-Set `FIX_REDCAP_DIR_PERMISSIONS` to false, if the container should not apply the user `www-data` to be the owner of the REDCap source directory and files on startup.
+Set `FIX_REDCAP_DIR_PERMISSIONS` to false if the container should leave the owner and modes of the REDCap source files alone on startup, for example because the webroot is managed outside the container. On the first start the container then only makes the file repository (`edocs`) and `temp/` writable for `www-data`.
 
 Defaults to `true`
 

@@ -281,6 +281,41 @@ def _run_php_in_image(docker_client, code: str) -> tuple[int, str]:
 
 
 @pytest.mark.timeout(60)
+def test_first_boot_chown_only_touches_writable_dirs(docker_client) -> None:
+    """
+    40_set_edoc_perm.sh hands edocs/ and temp/ to www-data on the first start, but
+    must leave REDCap's PHP files alone: with FIX_REDCAP_DIR_PERMISSIONS=false
+    nothing else would take the write access away again.
+    """
+    script = (
+        "mkdir -p /var/www/html/edocs /var/www/html/temp && touch /var/www/html/index.php && "
+        ". /opt/redcap-docker/assets/scripts/startup-scripts/40_set_edoc_perm.sh >/dev/null && "
+        "stat -c '%n %U' /var/www/html/index.php /var/www/html/edocs /var/www/html/temp"
+    )
+    container = docker_client.containers.run(
+        REDCAP_DOCKER_IMAGE, entrypoint=["bash", "-c"], command=[script], detach=True
+    )
+    try:
+        assert container.wait().get("StatusCode") == 0, container.logs().decode()
+        owners = dict(line.split() for line in container.logs().decode().strip().splitlines())
+    finally:
+        container.remove(force=True)
+    assert owners["/var/www/html/index.php"] == "root", f"webroot PHP must stay root-owned: {owners}"
+    assert owners["/var/www/html/edocs"] == "www-data", f"edocs must be www-data-owned: {owners}"
+    assert owners["/var/www/html/temp"] == "www-data", f"temp/ must be www-data-owned: {owners}"
+
+
+@pytest.mark.timeout(60)
+def test_php_startup_errors_not_displayed(docker_client) -> None:
+    """display_startup_errors must be Off too, not only display_errors."""
+    exit_code, out = _run_php_in_image(
+        docker_client, "echo ini_get('display_startup_errors') ? 'ON' : 'OFF';"
+    )
+    assert exit_code == 0, f"php -r failed: {out}"
+    assert out == "OFF", f"display_startup_errors must be Off, got {out!r}"
+
+
+@pytest.mark.timeout(60)
 def test_php_version_has_security_fixes(docker_client) -> None:
     """
     PHP must be at least 8.4.28: 8.4.27 fixes the unauthenticated RCE bugs

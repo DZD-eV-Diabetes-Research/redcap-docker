@@ -106,6 +106,7 @@ Downloads a release (or tag/branch) zip straight from a GitHub repository.
 | `version` | no | release tag (a leading `v` is optional). Set to `latest` or omit to always use the **latest** release (see [Updating modules & `latest`](#updating-modules--latest)). |
 | `prefix` | no | module directory prefix. Derived from the repo name when omitted. |
 | `github_token` | no | token for private repos / higher API rate limits |
+| `sha256` | no | sha256 of the downloaded zip. Needs a pinned `version`. The module is skipped if the hash does not match. |
 
 ```yaml
 source: github
@@ -132,13 +133,22 @@ arbitrary archive, you **must** provide both `prefix` and `version`.
 | `url` | yes | direct https link to the module zip |
 | `prefix` | yes | module directory prefix |
 | `version` | yes | module version |
+| `sha256` | no | sha256 of the zip. The module is skipped if the hash does not match. |
 
 ```yaml
 source: url
 url: https://files.example.org/modules/my_module-2.0.0.zip
 prefix: my_module
 version: 2.0.0
+sha256: 3f1c...e9a0     # optional: sha256sum my_module-2.0.0.zip
 ```
+
+> [!TIP]
+> Pin a `sha256` for modules that come from servers outside your control. Then a
+> replaced zip on the server cannot slip into your REDCap unnoticed. For `github`
+> the hash covers the zip GitHub generates for the tag; that is stable for a
+> given tag, but if GitHub ever changes how it builds these archives, the check
+> fails and the module is skipped until you update the hash.
 
 ### `local` — already mounted into `/modules`
 
@@ -380,6 +390,8 @@ Notes and limits:
 
 - **Pin versions.** Prefer explicit `version`/tags over `latest`, and prefer
   `repo`/`local` (reviewed, mounted) sources for production.
+- **Pin hashes.** For `url` and pinned `github` modules, set `sha256` so a
+  replaced zip on the download server is rejected.
 - **Use tokens via secrets.** Supply `github_token` / `MODULE_PROV_GITHUB_TOKEN`
   through Docker Secrets rather than plaintext env vars where possible.
 - Provisioning honours the hardened webroot: after placing files the container

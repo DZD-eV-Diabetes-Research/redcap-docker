@@ -1,9 +1,10 @@
 get_php_ini_dirs() {
     # return all ini dirs scanned by php and return them in a `PHP_INI_SCAN_DIR` friendly format.
     # also sort the in a way that all dir starting with /usr/ or /etc/ will be first. this way we ensure that custom ini dir will overwrite defaults.
+    # The directory of the main php.ini is left out on purpose: PHP always loads php.ini
+    # by itself, and listing its directory here makes PHP parse it a second time as an
+    # extra .ini file (every extension= line then warns "Module ... is already loaded").
     php --ini 2>/dev/null | awk '
-    /Configuration File.*Path:/ { gsub(/.*Path: */, ""); if ($0 != "(none)") dirs[$0] = 1 }
-    /Loaded Configuration File:/ { gsub(/.*File: */, ""); if ($0 != "(none)") { gsub(/\/[^\/]*$/, ""); dirs[$0] = 1 } }
     /Scan for additional.*in:/ { gsub(/.*in: */, ""); gsub(/:/, " "); for (i=1; i<=NF; i++) if ($i != "(none)" && $i != "") dirs[$i] = 1 }
     /Additional.*parsed:/ { in_files = 1; next }
     in_files && /^ *[^:]*\.ini/ { gsub(/,/, "\n"); gsub(/^ */, ""); gsub(/\/[^\/]*$/, ""); if ($0 != "") dirs[$0] = 1 }

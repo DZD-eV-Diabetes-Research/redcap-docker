@@ -305,9 +305,12 @@ try {
 } catch (RuntimeException $e) {
     echo "RESULT mismatch-rejected\n";
 }
-echo 'RESULT github-unpinned-', module_spec_from_array(['source' => 'github', 'repo' => 'a/b', 'sha256' => $good], 'g') ? 'valid' : 'invalid', "\n";
-echo 'RESULT local-', module_spec_from_array(['source' => 'local', 'prefix' => 'm', 'sha256' => $good], 'l') ? 'valid' : 'invalid', "\n";
-echo 'RESULT bad-format-', module_spec_from_array($url + ['sha256' => 'abc'], 'f') ? 'valid' : 'invalid', "\n";
+$v = module_spec_from_array(['source' => 'github', 'repo' => 'a/b', 'sha256' => $good], 'g') ? 'valid' : 'invalid';
+echo "RESULT github-unpinned-$v\n";
+$v = module_spec_from_array(['source' => 'local', 'prefix' => 'm', 'sha256' => $good], 'l') ? 'valid' : 'invalid';
+echo "RESULT local-$v\n";
+$v = module_spec_from_array($url + ['sha256' => 'abc'], 'f') ? 'valid' : 'invalid';
+echo "RESULT bad-format-$v\n";
 """
 
 

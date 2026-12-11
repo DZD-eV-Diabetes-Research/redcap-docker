@@ -22,6 +22,7 @@ from conftest import (
     BOOT_TIMEOUT_FAST,
     REDCAP_COMMUNITY_PASSWORD,
     REDCAP_COMMUNITY_USER,
+    REDCAP_DOCKER_IMAGE,
     REDCAP_TEST_VERSION,
     RedcapStack,
 )
@@ -287,3 +288,50 @@ def test_module_provisioning_version_update(
     assert redcap_stack.module_system_setting(MODULE_PREFIX, "test_setting") == "kept-across-update", (
         "System setting from the old version was lost during the version switch."
     )
+
+
+_SHA256_CHECK_PHP = r"""
+$h = '/opt/redcap-docker/assets/scripts/startup-scripts/php_helpers';
+require_once "$h/module_data.php";
+require_once "$h/module_fetcher.php";
+$zip = tempnam(sys_get_temp_dir(), 'z');
+file_put_contents($zip, 'module zip bytes');
+$good = hash_file('sha256', $zip);
+$url = ['source' => 'url', 'url' => 'https://example.org/m.zip', 'prefix' => 'm', 'version' => '1.0.0'];
+module_verify_sha256($zip, module_spec_from_array($url + ['sha256' => strtoupper($good)], 'match'));
+try {
+    module_verify_sha256($zip, module_spec_from_array($url + ['sha256' => str_repeat('0', 64)], 'mismatch'));
+    echo "RESULT mismatch-accepted\n";
+} catch (RuntimeException $e) {
+    echo "RESULT mismatch-rejected\n";
+}
+$v = module_spec_from_array(['source' => 'github', 'repo' => 'a/b', 'sha256' => $good], 'g') ? 'valid' : 'invalid';
+echo "RESULT github-unpinned-$v\n";
+$v = module_spec_from_array(['source' => 'local', 'prefix' => 'm', 'sha256' => $good], 'l') ? 'valid' : 'invalid';
+echo "RESULT local-$v\n";
+$v = module_spec_from_array($url + ['sha256' => 'abc'], 'f') ? 'valid' : 'invalid';
+echo "RESULT bad-format-$v\n";
+"""
+
+
+@pytest.mark.timeout(60)
+def test_module_sha256_pin(docker_client) -> None:
+    """
+    A pinned sha256 must accept the matching zip (case-insensitive) and reject any
+    other, and is only allowed where the downloaded zip is reproducible.
+    Runs the PHP helpers in the bare image, no REDCap boot needed.
+    """
+    container = docker_client.containers.run(
+        REDCAP_DOCKER_IMAGE, entrypoint=["php", "-r"], command=[_SHA256_CHECK_PHP], detach=True
+    )
+    try:
+        assert container.wait().get("StatusCode") == 0, container.logs().decode()
+        out = container.logs().decode()
+    finally:
+        container.remove(force=True)
+    results = {line.split()[1] for line in out.splitlines() if line.startswith("RESULT ")}
+    assert "verified" in out, f"matching sha256 was not accepted:\n{out}"
+    assert results == {
+        "mismatch-rejected", "github-unpinned-invalid", "local-invalid", "bad-format-invalid",
+    }, out
+

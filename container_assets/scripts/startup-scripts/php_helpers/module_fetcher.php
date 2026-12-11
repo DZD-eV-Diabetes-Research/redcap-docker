@@ -168,6 +168,10 @@ function module_curl_download(string $url, string $dest_file, ?string $token = n
     curl_setopt_array($ch, [
         CURLOPT_FILE => $fp,
         CURLOPT_FOLLOWLOCATION => true,
+        // Module zips are PHP code for the webroot and the request may carry a token: https only,
+        // also on redirects.
+        CURLOPT_PROTOCOLS_STR => 'https',
+        CURLOPT_REDIR_PROTOCOLS_STR => 'https',
         CURLOPT_FAILONERROR => true,
         CURLOPT_TIMEOUT => 120,
         CURLOPT_HTTPHEADER => $headers,
@@ -183,6 +187,22 @@ function module_curl_download(string $url, string $dest_file, ?string $token = n
     }
 }
 
+/**
+ * Compare the sha256 of a downloaded zip with the one pinned in the module spec.
+ * Does nothing when no sha256 is pinned.
+ */
+function module_verify_sha256(string $zip, ModuleSpec $spec): void
+{
+    if ($spec->sha256 === null) {
+        return;
+    }
+    $actual = hash_file('sha256', $zip);
+    if (!hash_equals($spec->sha256, (string) $actual)) {
+        throw new RuntimeException("sha256 mismatch for module '{$spec->label()}': expected $spec->sha256, got $actual");
+    }
+    printf("[MODULE PROVISIONING]: sha256 of '{$spec->label()}' verified.\n");
+}
+
 /** GET a URL and return the body as a string (for JSON API calls). */
 function module_curl_get(string $url, ?string $token = null): string
 {
@@ -194,6 +214,8 @@ function module_curl_get(string $url, ?string $token = null): string
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_PROTOCOLS_STR => 'https',
+        CURLOPT_REDIR_PROTOCOLS_STR => 'https',
         CURLOPT_TIMEOUT => 30,
         CURLOPT_HTTPHEADER => $headers,
     ]);
@@ -365,6 +387,12 @@ function module_fetch_github(ModuleSpec $spec): ?array
             module_rrmdir($tmp);
             return null;
         }
+        try {
+            module_verify_sha256($zip, $spec);
+        } catch (Throwable $e) {
+            module_rrmdir($tmp);
+            throw $e;
+        }
 
         $result = module_extract_and_place($zip, $tmp, $prefix, $version);
         module_rrmdir($tmp);
@@ -383,6 +411,12 @@ function module_fetch_url(ModuleSpec $spec): ?array
         $tmp = module_make_temp_dir();
         $zip = "$tmp/module.zip";
         module_curl_download($spec->url, $zip, $token);
+        try {
+            module_verify_sha256($zip, $spec);
+        } catch (Throwable $e) {
+            module_rrmdir($tmp);
+            throw $e;
+        }
         $result = module_extract_and_place($zip, $tmp, $spec->prefix, $spec->version);
         module_rrmdir($tmp);
         return $result;

@@ -10,7 +10,7 @@
 #   - Startup security warnings (Easy Upgrade, plaintext password, http:// URL)
 #   - PHP ini hardening (expose_php=Off, display_errors=Off,
 #     session.upload_progress.enabled=Off)
-#   - PHP version contains the CERT-EU 2026-018 fixes (>= 8.4.27)
+#   - PHP version contains the CERT-EU 2026-018 and 8.4.28 security fixes (>= 8.4.28)
 #   - HTTP security response headers (X-Frame-Options, X-Content-Type-Options, …)
 #   - Server header does not reveal Apache version
 #   - Docker Secrets: DB_PASSWORD_FILE loads password from file
@@ -281,16 +281,52 @@ def _run_php_in_image(docker_client, code: str) -> tuple[int, str]:
 
 
 @pytest.mark.timeout(60)
-def test_php_version_has_security_fixes(docker_client) -> None:
+def test_first_boot_chown_only_touches_writable_dirs(docker_client) -> None:
     """
-    PHP must be at least 8.4.27, which fixes the unauthenticated RCE bugs
-    CVE-2026-109618 and CVE-2026-109619 (CERT-EU advisory 2026-018).
+    40_set_edoc_perm.sh hands edocs/ and temp/ to www-data on the first start, but
+    must leave REDCap's PHP files alone: with FIX_REDCAP_DIR_PERMISSIONS=false
+    nothing else would take the write access away again.
     """
+    script = (
+        "mkdir -p /var/www/html/edocs /var/www/html/temp && touch /var/www/html/index.php && "
+        ". /opt/redcap-docker/assets/scripts/startup-scripts/40_set_edoc_perm.sh >/dev/null && "
+        "stat -c '%n %U' /var/www/html/index.php /var/www/html/edocs /var/www/html/temp"
+    )
+    container = docker_client.containers.run(
+        REDCAP_DOCKER_IMAGE, entrypoint=["bash", "-c"], command=[script], detach=True
+    )
+    try:
+        assert container.wait().get("StatusCode") == 0, container.logs().decode()
+        owners = dict(line.split() for line in container.logs().decode().strip().splitlines())
+    finally:
+        container.remove(force=True)
+    assert owners["/var/www/html/index.php"] == "root", f"webroot PHP must stay root-owned: {owners}"
+    assert owners["/var/www/html/edocs"] == "www-data", f"edocs must be www-data-owned: {owners}"
+    assert owners["/var/www/html/temp"] == "www-data", f"temp/ must be www-data-owned: {owners}"
+
+
+@pytest.mark.timeout(60)
+def test_php_startup_errors_not_displayed(docker_client) -> None:
+    """display_startup_errors must be Off too, not only display_errors."""
     exit_code, out = _run_php_in_image(
-        docker_client, "echo version_compare(PHP_VERSION, '8.4.27', '>=') ? 'OK' : PHP_VERSION;"
+        docker_client, "echo ini_get('display_startup_errors') ? 'ON' : 'OFF';"
     )
     assert exit_code == 0, f"php -r failed: {out}"
-    assert out == "OK", f"PHP {out} is vulnerable to CVE-2026-109618/109619, need >= 8.4.27"
+    assert out == "OFF", f"display_startup_errors must be Off, got {out!r}"
+
+
+@pytest.mark.timeout(60)
+def test_php_version_has_security_fixes(docker_client) -> None:
+    """
+    PHP must be at least 8.4.28: 8.4.27 fixes the unauthenticated RCE bugs
+    CVE-2026-109618 and CVE-2026-109619 (CERT-EU advisory 2026-018), 8.4.28
+    the session and date use-after-free bugs (CVE-2026-126714, CVE-2026-129496).
+    """
+    exit_code, out = _run_php_in_image(
+        docker_client, "echo version_compare(PHP_VERSION, '8.4.28', '>=') ? 'OK' : PHP_VERSION;"
+    )
+    assert exit_code == 0, f"php -r failed: {out}"
+    assert out == "OK", f"PHP {out} lacks the 8.4.27/8.4.28 security fixes, need >= 8.4.28"
 
 
 @pytest.mark.timeout(60)
@@ -594,6 +630,13 @@ def test_docker_secret_loaded_in_cron_mode(docker_client) -> None:
             f"Snapshot DB_PASSWORD lines:\n{env_dump}"
         )
 
+        # The snapshot holds every secret and root may source it: www-data (the cron
+        # job user) may read it, but must not be able to change it, others see nothing.
+        exit_code, out = container.exec_run(["stat", "-c", "%U:%G %a", "/etc/container-environment.sh"])
+        assert out.decode().strip() == "root:www-data 640", (
+            f"Cron environment snapshot must be root:www-data 640, got {out.decode().strip()!r}"
+        )
+
     finally:
         if container is not None:
             try:
@@ -882,11 +925,13 @@ _CVE_2026_90817_ATTACKS = [
     ("index.php passthru with non-allow-listed route", "&__passthru=index.php&route=DataImportController%3Aindex"),
     ("double-encoded route", "&__passthru=index.php&route=PdfController%253Aindex"),
     ("PHP stream wrapper in survey param", "&x=php%3A%2F%2Ffilter%2Fresource%3D%2Fetc%2Fpasswd"),
+    ("data: URL without slashes in survey param", "&x=data%3Atext%2Fplain%3Bbase64%2CPD9waHAgcGhwaW5mbygpOw%3D%3D"),
 ]
 _CVE_2026_90817_LEGIT = [
     ("survey page", ""),
     ("image_view passthru", "&__passthru=DataEntry%2Fimage_view.php&id=1&doc_id_hash=x"),
     ("PDF passthru with allowed route", "&__passthru=index.php&route=PdfController:index"),
+    ("free text mentioning data:", "&x=Missing+data%3A+none%2C+see+notes"),
 ]
 
 
@@ -939,6 +984,31 @@ def test_request_guard_blocks_cve_2026_90817(
     assert "[redcap-docker request-guard] BLOCKED" in redcap_stack.logs(), (
         "Blocked requests must be logged so operators can spot exploitation attempts."
     )
+
+
+@pytest.mark.timeout(300)
+def test_writable_webroot_dirs_do_not_serve_php(
+    redcap_stack: RedcapStack,
+    installed_a_snapshot: tuple[str, bytes],
+) -> None:
+    """
+    temp/ is writable by www-data, so a .php file written there must not run.
+    The default edocs/ (user uploads) must not be reachable over HTTP at all.
+    """
+    vol, dump = installed_a_snapshot
+    redcap_stack.start_from_snapshot(vol, dump, _BASE_ENV)
+    redcap_stack.assert_booted(timeout=BOOT_TIMEOUT_FAST)
+
+    exit_code, out = redcap_stack.exec_run(
+        ["bash", "-c",
+         "mkdir -p /var/www/html/edocs && "
+         "echo '<?php echo \"RCE\";' > /var/www/html/temp/rctest.php && "
+         "echo upload > /var/www/html/edocs/rctest.txt"]
+    )
+    assert exit_code == 0, f"Could not write test files: {out}"
+
+    assert _http_status(redcap_stack, "/temp/rctest.php") == "403", "PHP in temp/ must not be served"
+    assert _http_status(redcap_stack, "/edocs/rctest.txt") == "403", "edocs/ must not be reachable over HTTP"
 
 
 @pytest.mark.timeout(300)

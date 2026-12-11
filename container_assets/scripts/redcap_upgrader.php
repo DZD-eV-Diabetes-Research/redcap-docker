@@ -400,6 +400,42 @@ function run_wizard(array $opts): void
 // ── Database backup / restore ─────────────────────────────────────────────────
 
 /**
+ * Write a temporary MySQL client options file (mode 0600) with the password and the
+ * TLS settings of the DB_SSL_* variables, so mysqldump/mysql connect the same way
+ * REDCap's database.php does. Returns the path; the caller deletes it.
+ *
+ * The MariaDB client (Debian's default-mysql-client) verifies the server certificate
+ * by default from 11.4 on, which fails against MySQL's self-signed default certificate.
+ * Like REDCap itself, verify only when DB_SSL_VERIFY_SERVER is true. The "loose-"
+ * prefix makes clients that do not know an option ignore it instead of failing.
+ */
+function write_mysql_client_options_file(string $pass): string
+{
+    $lines = ['[client]', "password=$pass"];
+    $ssl_opts = [
+        'ssl-ca'     => getenv('DB_SSL_CA_FILE_PATH'),
+        'ssl-capath' => getenv('DB_SSL_CA_DIR_PATH'),
+        'ssl-cert'   => getenv('DB_SSL_CERT_PATH'),
+        'ssl-key'    => getenv('DB_SSL_KEY_PATH'),
+        'ssl-cipher' => getenv('DB_SSL_ALGOS'),
+    ];
+    foreach ($ssl_opts as $opt => $value) {
+        if (is_string($value) && trim($value) !== '' && strtolower(trim($value)) !== 'null') {
+            $lines[] = "loose-$opt=" . trim($value);
+        }
+    }
+    $verify = filter_var(getenv('DB_SSL_VERIFY_SERVER'), FILTER_VALIDATE_BOOLEAN);
+    $lines[] = 'loose-ssl-verify-server-cert=' . ($verify ? '1' : '0');
+
+    $old_umask = umask(0077);
+    $opts_file = tempnam(sys_get_temp_dir(), 'redcap_mysql_opts_');
+    umask($old_umask);
+    chmod($opts_file, 0600);
+    file_put_contents($opts_file, implode("\n", $lines) . "\n");
+    return $opts_file;
+}
+
+/**
  * Run a quick no-data test dump to verify the given credentials have
  * sufficient privileges for a full mysqldump.
  *
@@ -412,9 +448,7 @@ function test_backup_prerequisites(
     string $port,
     string $dbname
 ): ?string {
-    $opts_file = tempnam(sys_get_temp_dir(), 'redcap_mysql_opts_');
-    file_put_contents($opts_file, "[mysqldump]\npassword=$pass\n");
-    chmod($opts_file, 0600);
+    $opts_file = write_mysql_client_options_file($pass);
 
     $cmd = sprintf(
         'mysqldump --defaults-file=%s -h %s -P %s -u %s --no-tablespaces --no-data %s 2>&1 > /dev/null',
@@ -462,9 +496,7 @@ function backup_database(
 
     // Write a temporary MySQL options file so the password never appears
     // in the process list or shell history.
-    $opts_file = tempnam(sys_get_temp_dir(), 'redcap_mysql_opts_');
-    file_put_contents($opts_file, "[mysqldump]\npassword=$pass\n");
-    chmod($opts_file, 0600);
+    $opts_file = write_mysql_client_options_file($pass);
 
     // --no-tablespaces avoids requiring the PROCESS privilege that MySQL 8+
     // demands for tablespace metadata — unnecessary for an application backup.
@@ -478,7 +510,12 @@ function backup_database(
         escapeshellarg($backup_file)
     );
 
-    exec($cmd . ' 2>&1', $output, $exit_code);
+    // pipefail: without it the pipe reports gzip's exit code, so a mysqldump that dies
+    // halfway would leave a truncated backup that looks fine. umask 077: the dump holds
+    // all REDCap data and password hashes, it must not be readable by other users.
+    $old_umask = umask(0077);
+    exec('bash -o pipefail -c ' . escapeshellarg($cmd) . ' 2>&1', $output, $exit_code);
+    umask($old_umask);
     @unlink($opts_file);
 
     if ($exit_code !== 0) {
@@ -486,6 +523,14 @@ function backup_database(
         throw new RuntimeException(
             "mysqldump failed (exit $exit_code):\n" . implode("\n", $output)
         );
+    }
+    @chmod($backup_file, 0600);
+
+    // A complete mysqldump ends with "-- Dump completed on ...". Anything else is a truncated dump.
+    $last_line = trim((string) shell_exec('gzip -dc ' . escapeshellarg($backup_file) . ' | tail -n 1'));
+    if (!str_starts_with($last_line, '-- Dump completed')) {
+        @unlink($backup_file);
+        throw new RuntimeException("Backup is incomplete (no '-- Dump completed' trailer): $backup_file");
     }
 
     $size_mb = round(filesize($backup_file) / 1024 / 1024, 1);
@@ -505,9 +550,7 @@ function restore_database_backup(string $backup_file): void
     $user   = getenv('DB_USERNAME') ?: '';
     $pass   = getenv('DB_PASSWORD') ?: '';
 
-    $opts_file = tempnam(sys_get_temp_dir(), 'redcap_mysql_opts_');
-    file_put_contents($opts_file, "[client]\npassword=$pass\n");
-    chmod($opts_file, 0600);
+    $opts_file = write_mysql_client_options_file($pass);
 
     $cmd = sprintf(
         'gzip -dc %s | mysql --defaults-file=%s -h %s -P %s -u %s %s',
@@ -519,7 +562,8 @@ function restore_database_backup(string $backup_file): void
         escapeshellarg($dbname)
     );
 
-    exec($cmd . ' 2>&1', $output, $exit_code);
+    // pipefail: a corrupt or truncated .gz must fail the restore, not just mysql's exit code count
+    exec('bash -o pipefail -c ' . escapeshellarg($cmd) . ' 2>&1', $output, $exit_code);
     @unlink($opts_file);
 
     if ($exit_code !== 0) {
@@ -799,9 +843,7 @@ function run_sql_file_with_mysql_client(string $sql_file): void
     $user   = getenv('DB_USERNAME') ?: '';
     $pass   = getenv('DB_PASSWORD') ?: '';
 
-    $opts_file = tempnam(sys_get_temp_dir(), 'redcap_mysql_opts_');
-    file_put_contents($opts_file, "[client]\npassword=$pass\n");
-    chmod($opts_file, 0600);
+    $opts_file = write_mysql_client_options_file($pass);
 
     $cmd = sprintf(
         'mysql --defaults-file=%s -h %s -P %s -u %s --default-character-set=utf8mb4 %s < %s',

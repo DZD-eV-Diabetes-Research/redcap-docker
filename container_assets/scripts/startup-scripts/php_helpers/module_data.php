@@ -38,6 +38,9 @@ class ModuleSpec
     /** Optional GitHub token to lift API rate limits / read private repos. */
     public ?string $github_token = null;
 
+    /** Optional sha256 of the downloaded zip (source: url, or github with a pinned version). */
+    public ?string $sha256 = null;
+
     /**
      * Whether to system-enable the module. null means "fall back to the global
      * MODULE_PROV_DEFAULT_ENABLE policy".
@@ -61,7 +64,7 @@ class ModuleSpec
     {
         return [
             'source', 'prefix', 'version', 'repo', 'url', 'module_id',
-            'github_token', 'enabled', 'projects', 'settings', 'title',
+            'github_token', 'sha256', 'enabled', 'projects', 'settings', 'title',
         ];
     }
 
@@ -110,6 +113,17 @@ class ModuleSpec
                     $errors[] = "source 'repo' requires the numeric 'module_id' from the REDCap central repository";
                 }
                 break;
+        }
+
+        if ($this->sha256 !== null) {
+            if (!preg_match('/^[0-9a-f]{64}$/', $this->sha256)) {
+                $errors[] = "'sha256' must be 64 hex characters";
+            }
+            if (!in_array($this->source, ['url', 'github'], true)) {
+                $errors[] = "'sha256' is only supported for source 'url' and 'github'";
+            } elseif ($this->source === 'github' && empty($this->version)) {
+                $errors[] = "'sha256' with source 'github' needs a pinned 'version' (the latest release changes over time)";
+            }
         }
 
         if (!is_array($this->projects)) {
@@ -177,6 +191,8 @@ function module_spec_from_array(?array $data, string $ident): ?ModuleSpec
         }
         if ($key === 'enabled') {
             $spec->enabled = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        } elseif ($key === 'sha256') {
+            $spec->sha256 = ($value === null || trim((string) $value) === '') ? null : strtolower(trim((string) $value));
         } elseif ($key === 'module_id') {
             $spec->module_id = (int) $value;
         } elseif ($key === 'version') {

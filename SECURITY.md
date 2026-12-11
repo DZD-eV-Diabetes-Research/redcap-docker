@@ -36,6 +36,7 @@ The following security controls are active **by default** without any configurat
 | Easy Upgrade | **disabled** | `REDCAP_EASY_UPGRADE_ENABLE=false` |
 | Request guard (CVE-2026-90817 virtual patch) | **on** | `REDCAP_REQUEST_GUARD=true` — see [below](#request-guard--cve-2026-90817) |
 | Web UI module installer | **disabled** | `REDCAP_MODULES_WEB_INSTALL_ENABLE=false` |
+| No PHP execution in `temp/`, no HTTP access to the default `edocs/` | **on** | `30-writable-dirs.conf`, see [edocs outside the webroot](#redcap-edocs-outside-the-webroot) |
 
 ---
 
@@ -59,7 +60,7 @@ The image ships a small PHP request guard (`/opt/redcap-docker/assets/php/reques
 |---|---|
 | `__passthru` / `route` must be plain strings with no `%` after PHP's own URL decoding | The double-encoded `%2569ndex.php` trick that skips REDCap's route allow-list |
 | A passthrough to `index.php` is only allowed with `PdfController:index` or `SendItController:download` | Reaching any other controller (e.g. Data Import) from a survey link |
-| Survey requests may not contain PHP stream wrappers (`php://`, `phar://`, `data://`, …) in GET/POST/cookie values | The file-path/stream half of the exploit chain |
+| Survey requests may not contain PHP stream wrappers (`php://`, `phar://`, `data:`, …) in GET/POST/cookie values | The file-path/stream half of the exploit chain |
 
 Blocked requests get **HTTP 403** and a log line in the container output:
 
@@ -253,7 +254,9 @@ volumes:
 
 ## Docker Secrets — avoiding plaintext passwords
 
-Environment variables are visible via `docker inspect` and `/proc/<pid>/environ`. For production deployments, use file-backed secrets instead.
+Environment variables set in the compose file are visible via `docker inspect` and stored in plain text in the compose file. For production deployments, use file-backed secrets instead.
+
+File-backed secrets keep the values out of `docker inspect` and the compose file. Inside the container they are still exported as environment variables at startup, because REDCap reads its database credentials via `getenv()`.
 
 The container supports `_FILE` variants for sensitive variables. Set the variable to a path, and the container reads the secret from the file at startup:
 
@@ -326,7 +329,7 @@ The container will warn at startup if `RCCONF_redcap_base_url` uses `http://` an
 
 ## REDCap edocs outside the webroot
 
-By default REDCap stores user-uploaded files in `/var/www/html/edocs` — inside the webroot. If Apache misconfiguration or a `.htaccess` bypass occurs, these files could be directly accessible via HTTP.
+By default REDCap stores user-uploaded files in `/var/www/html/edocs`, inside the webroot. The image denies all HTTP access to that directory and switches off PHP in `/var/www/html/temp`, but a directory outside the webroot is still the safer place, because it does not depend on the Apache configuration.
 
 Move them outside the webroot:
 

@@ -82,7 +82,7 @@ else
 
     # Bring a writable directory to mode 750 owned by www-data, working under a
     # dropped FOWNER capability. These dirs are normally already www-data-owned
-    # (40_set_edoc_perm.sh chowns the tree to www-data before we run), and root
+    # (40_set_edoc_perm.sh chowns edocs and temp/ to www-data before we run), and root
     # cannot chmod a file it does not own without FOWNER. So when — and only
     # when — the mode is wrong, we briefly flip just this one directory to root
     # to change it; the filtered recursive chown then (re)asserts www-data

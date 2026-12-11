@@ -161,7 +161,7 @@ This way you could give the REDCap files the same ownership as your host system 
 
 
 
-With the env var `AT_BOOT_RUN_SQL_SCRIPTS_FROM_LOCATION` you can set a location to a local single file, a local directory or a remote http file or directory.
+With the env var `AT_BOOT_RUN_SQL_SCRIPTS_FROM_LOCATION` you can set a location to a local single file, a local directory or a remote https file (a single `.sql` or a `.zip`). Plain `http://` URLs are refused, because the downloaded SQL runs directly against the REDCap database.
 
 If the file(s) end with the extension `sql` they will be pickd up and run at the mysql database at next (re-)boot.  
 
@@ -182,7 +182,7 @@ It defaults to `/opt/redcap-docker/sql_scripts_run_once`
 
 
 
-Set `FIX_REDCAP_DIR_PERMISSIONS` to false, if the container should not apply the user `www-data` to be the owner of the REDCap source directory and files on startup.
+Set `FIX_REDCAP_DIR_PERMISSIONS` to false if the container should leave the owner and modes of the REDCap source files alone on startup, for example because the webroot is managed outside the container. On the first start the container then only makes the file repository (`edocs`) and `temp/` writable for `www-data`.
 
 Defaults to `true`
 

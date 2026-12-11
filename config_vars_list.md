@@ -141,6 +141,17 @@ This creates some more verbose log messages in the docker scripts if set to true
 | `APACHE_ERROR_LOG`     | `/dev/stdout`   | ...                                     |
 | `APACHE_ACCESS_LOG`    | `/dev/stdout`   | ...                                     |
 
+# HTTP security headers
+
+| Variable                         | Default                                                 | Description |
+| -------------------------------- | ------------------------------------------------------- | ----------- |
+| `HTTP_HEADER_X_FRAME_OPTIONS`    | `SAMEORIGIN`                                            | Value of `X-Frame-Options`. Empty: the image does not send the header. |
+| `HTTP_HEADER_REFERRER_POLICY`    | `strict-origin-when-cross-origin`                       | Value of `Referrer-Policy`. Empty: the image does not send the header. |
+| `HTTP_HEADER_PERMISSIONS_POLICY` | `geolocation=(), camera=(), microphone=(), payment=()` | Value of `Permissions-Policy`. Empty: the image does not send the header. |
+| `HTTP_SECURITY_HEADERS_MODE`     | `override`                                              | `override`: the image's values replace the headers REDCap or a module sends itself. `fallback`: the image's values are only sent when REDCap or a module sends none. |
+
+See [SECURITY.md](SECURITY.md#relaxing-the-headers) for examples.
+
 # www-data user and group ID
 
 | Variable       | Default | Description |

@@ -36,7 +36,7 @@ The following security controls are active **by default** without any configurat
 | Easy Upgrade | **disabled** | `REDCAP_EASY_UPGRADE_ENABLE=false` |
 | Request guard (CVE-2026-90817 virtual patch) | **on** | `REDCAP_REQUEST_GUARD=true` — see [below](#request-guard--cve-2026-90817) |
 | Web UI module installer | **disabled** | `REDCAP_MODULES_WEB_INSTALL_ENABLE=false` |
-| No PHP execution in `temp/`, no HTTP access to the default `edocs/` | **on** | `30-writable-dirs.conf`, see [edocs outside the webroot](#redcap-edocs-outside-the-webroot) |
+| No HTTP access to `temp/` and the default `edocs/`, no PHP execution in `temp/` | **on** | `30-writable-dirs.conf`, see [edocs outside the webroot](#redcap-edocs-outside-the-webroot) |
 
 ---
 
@@ -210,16 +210,33 @@ This requires community portal credentials (or `REDCAP_ZIP_PATH`) and adds a dow
 
 ## HTTP security headers
 
-The following headers are set on every response by `20-security-headers.conf`:
+The following headers are set on every response. Each one is sent exactly once: by default the image's value replaces the copy that REDCap or a module sends itself.
 
-| Header | Value |
-|---|---|
-| `X-Frame-Options` | `SAMEORIGIN` — prevents your REDCap from being embedded in iframes on other domains |
-| `X-Content-Type-Options` | `nosniff` — prevents MIME-type sniffing |
-| `Referrer-Policy` | `strict-origin-when-cross-origin` — limits referer leakage on cross-origin navigations |
-| `Permissions-Policy` | `geolocation=(), camera=(), microphone=(), payment=()` |
+| Header | Default | Env var |
+|---|---|---|
+| `X-Frame-Options` | `SAMEORIGIN`: other domains cannot embed your REDCap in an iframe | `HTTP_HEADER_X_FRAME_OPTIONS` |
+| `X-Content-Type-Options` | `nosniff`: prevents MIME-type sniffing | always set |
+| `Referrer-Policy` | `strict-origin-when-cross-origin`: limits referer leakage on cross-origin navigations | `HTTP_HEADER_REFERRER_POLICY` |
+| `Permissions-Policy` | `geolocation=(), camera=(), microphone=(), payment=()` | `HTTP_HEADER_PERMISSIONS_POLICY` |
 
 Server identification headers (`X-Powered-By`, `Server`) are suppressed.
+
+### Relaxing the headers
+
+Some setups need less strict values, for example a survey embedded in an iframe on a project website, or an external module that uses the camera or the location of the device.
+
+* Set an env var to a different value, or to an empty value to let the image not send that header at all (REDCap or a module may still send its own).
+* `HTTP_SECURITY_HEADERS_MODE=fallback` lets REDCap and modules decide: the image's values are only sent where REDCap or a module does not send the header itself (static files, error pages). The default `override` always sends the image's values.
+
+```yaml
+environment:
+  # allow embedding surveys on the project website
+  HTTP_HEADER_X_FRAME_OPTIONS: ""
+  # a module needs the camera
+  HTTP_HEADER_PERMISSIONS_POLICY: "geolocation=(), microphone=(), payment=()"
+```
+
+With an empty `X-Frame-Options`, add a `Content-Security-Policy` with `frame-ancestors` that lists the sites allowed to embed REDCap (see below), otherwise every site can.
 
 **Content-Security-Policy** is intentionally not set by default — REDCap uses inline scripts and dynamic JavaScript evaluation, making a strict CSP impractical without per-deployment tuning. If you need one, add it via the custom vhost include:
 
@@ -329,7 +346,7 @@ The container will warn at startup if `RCCONF_redcap_base_url` uses `http://` an
 
 ## REDCap edocs outside the webroot
 
-By default REDCap stores user-uploaded files in `/var/www/html/edocs`, inside the webroot. The image denies all HTTP access to that directory and switches off PHP in `/var/www/html/temp`, but a directory outside the webroot is still the safer place, because it does not depend on the Apache configuration.
+By default REDCap stores user-uploaded files in `/var/www/html/edocs`, inside the webroot. The image denies all HTTP access to that directory and to `/var/www/html/temp`, but a directory outside the webroot is still the safer place, because it does not depend on the Apache configuration.
 
 Move them outside the webroot:
 

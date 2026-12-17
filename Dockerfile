@@ -1,8 +1,9 @@
-FROM php:8.4.28-apache-trixie
+FROM php:8.4.29-apache-trixie
 
 ## https://hub.docker.com/_/php/tags?page=1&name=apache
 ## Pinned to a patch release so every build provably contains the PHP security fixes
-## (8.4.27: CVE-2026-109618, CVE-2026-109619; 8.4.28: session, date, phar and DOM fixes). Bump deliberately.
+## (8.4.27: CVE-2026-109618, CVE-2026-109619; 8.4.28: session, date, phar and DOM fixes;
+## 8.4.29: CVE-2026-151113 mod_php use-after-free, CVE-2026-151070, CVE-2026-150728). Bump deliberately.
 
 ARG DEBIAN_FRONTEND=noninteractive
 

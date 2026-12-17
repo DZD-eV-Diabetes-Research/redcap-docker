@@ -10,7 +10,7 @@
 #   - Startup security warnings (Easy Upgrade, plaintext password, http:// URL)
 #   - PHP ini hardening (expose_php=Off, display_errors=Off,
 #     session.upload_progress.enabled=Off)
-#   - PHP version contains the CERT-EU 2026-018 and 8.4.28 security fixes (>= 8.4.28)
+#   - PHP version contains the CERT-EU 2026-018, 8.4.28 and 8.4.29 security fixes (>= 8.4.29)
 #   - HTTP security response headers (X-Frame-Options, X-Content-Type-Options, …)
 #   - Server header does not reveal Apache version
 #   - Docker Secrets: DB_PASSWORD_FILE loads password from file
@@ -396,15 +396,17 @@ def test_php_startup_errors_not_displayed(docker_client) -> None:
 @pytest.mark.timeout(60)
 def test_php_version_has_security_fixes(docker_client) -> None:
     """
-    PHP must be at least 8.4.28: 8.4.27 fixes the unauthenticated RCE bugs
+    PHP must be at least 8.4.29: 8.4.27 fixes the unauthenticated RCE bugs
     CVE-2026-109618 and CVE-2026-109619 (CERT-EU advisory 2026-018), 8.4.28
-    the session and date use-after-free bugs (CVE-2026-126714, CVE-2026-129496).
+    the session and date use-after-free bugs (CVE-2026-126714, CVE-2026-129496),
+    8.4.29 the mod_php use-after-free after internal redirects (CVE-2026-151113),
+    the GB18030 escaping bypass (CVE-2026-151070) and CVE-2026-150728.
     """
     exit_code, out = _run_php_in_image(
-        docker_client, "echo version_compare(PHP_VERSION, '8.4.28', '>=') ? 'OK' : PHP_VERSION;"
+        docker_client, "echo version_compare(PHP_VERSION, '8.4.29', '>=') ? 'OK' : PHP_VERSION;"
     )
     assert exit_code == 0, f"php -r failed: {out}"
-    assert out == "OK", f"PHP {out} lacks the 8.4.27/8.4.28 security fixes, need >= 8.4.28"
+    assert out == "OK", f"PHP {out} lacks the 8.4.27/8.4.28/8.4.29 security fixes, need >= 8.4.29"
 
 
 @pytest.mark.timeout(60)
